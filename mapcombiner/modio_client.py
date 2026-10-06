@@ -91,9 +91,13 @@ class Client:
             outgoing['Content-Type'] = 'application/x-www-form-urlencoded'
         outgoing.update(headers or {})
         connection = http.client.HTTPSConnection(self.host, timeout=60)
+        started = time.monotonic()
+        phase = 'отправка запроса'
         try:
             connection.request(method, url, body=body, headers=outgoing)
+            phase = 'ожидание ответа'
             response = connection.getresponse()
+            phase = 'чтение ответа'
             raw = response.read(2 * 1024 * 1024)
             try:
                 data = json.loads(raw)
@@ -119,7 +123,22 @@ class Client:
             return data
         except (OSError, http.client.HTTPException) as error:
             # Never include request headers, URLs with credentials, or raw exceptions.
-            raise ApiError('Соединение с mod.io прервано или истёк таймаут (' + type(error).__name__ + ').') from None
+            files = [str(getattr(error, key)) for key in ('filename', 'filename2') if getattr(error, key, None)]
+            if files:
+                # The streamed body also reads ZIPs and invokes local callbacks.
+                # Their filesystem exceptions are not socket / HTTP failures.
+                code = getattr(error, 'winerror', None) or getattr(error, 'errno', None)
+                raise ApiError(self.safe('Ошибка локального файла при отправке (' + type(error).__name__
+                    + f', код {code}): ' + ' → '.join(files))) from None
+            kind = ('Истёк таймаут' if isinstance(error, TimeoutError) else
+                    'Отказ в доступе (PermissionError)' if isinstance(error, PermissionError) else
+                    'Ошибка соединения (' + type(error).__name__ + ')')
+            codes = ', '.join(f'{key}={getattr(error, key)}' for key in ('winerror', 'errno')
+                              if isinstance(getattr(error, key, None), int))
+            details = f'{phase}, прошло {time.monotonic() - started:.1f} с'
+            if codes:
+                details += ', ' + codes
+            raise ApiError(f'{kind}: mod.io {method}; {details}.') from None
         finally:
             connection.close()
 

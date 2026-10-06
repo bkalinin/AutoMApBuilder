@@ -111,7 +111,8 @@ def render_upload_report(report):
         + rows + '</table>')
 
 
-def upload_run(run_directory, state_root, target, client, *, overrides=None, notify=lambda data: None):
+def upload_run(run_directory, state_root, target, client, *, overrides=None,
+               force_retry_id=None, notify=lambda data: None):
     run = (json.loads((Path(run_directory) / 'run-manifest.json').read_text(encoding='utf-8-sig'))
            if run_directory else {})
     if run.get('status') in ('RUNNING', 'NEEDS_DECISION'):
@@ -165,8 +166,10 @@ def upload_run(run_directory, state_root, target, client, *, overrides=None, not
                 entry.setdefault('filesize', path.stat().st_size)
                 view['target_platforms'] = list(target_platforms(entry))
 
-                def show_saved_result():
+                def show_saved_result(message=''):
                     view.update(entry)
+                    if message:
+                        view['message'] = message
                     # Old uploads keep their original intent; do not label PS4-only as PS4+PS5.
                     confirmed = entry.get('uploaded_platforms', target_platforms(entry))
                     view['uploaded_platforms'] = list(confirmed)
@@ -187,24 +190,57 @@ def upload_run(run_directory, state_root, target, client, *, overrides=None, not
                     show_saved_result()
 
                 if entry.get('modfile_id'):
-                    confirmed = entry.get('uploaded_platforms', target_platforms(entry))
-                    if not set(requested).issubset(confirmed):
-                        # The user may already have assigned the extra platform on mod.io.
+                    client.progress(f'Проверка файла на mod.io: {path.name} · #{entry["modfile_id"]}')
+                    try:
                         result = client.modfile(target['mod_id'], entry['modfile_id'])
+                    except ApiError as error:
+                        # Only an explicit missing-file response permits re-upload.
+                        # Auth/network/server failures must retain the known ID.
+                        if error.status != 404 or error.error_ref not in (14000, 15010):
+                            raise
+                        entry.setdefault('removed_modfiles', []).append({
+                            'modfile_id': entry['modfile_id'], 'detected': timestamp(),
+                            'uploaded': entry.get('uploaded'), 'upload_id': entry.get('upload_id'),
+                            'http': error.status, 'error_ref': error.error_ref})
+                        for field in ('modfile_id', 'uploaded_platforms', 'uploaded', 'upload_id',
+                                      'nonce', 'create_started', 'create_error'):
+                            entry.pop(field, None)
+                        entry.update(status='PENDING', message='')
+                        view.update(entry)
+                        save()
+                        client.progress('Файл отсутствует на mod.io. Повторная отправка: ' + path.name)
+                    else:
                         entry['uploaded_platforms'] = file_platforms(result)
-                    show_saved_result()
-                    continue
+                        entry['status'] = 'UPLOADED'
+                        show_saved_result('Файл уже есть на mod.io. Повторная загрузка не требуется.')
+                        continue
                 if entry['status'] in ('CREATING', 'UNCERTAIN'):
                     # Includes a crash after server success but before local persistence.
                     result = client.reconcile(target['mod_id'], entry)
                     if result:
                         saved_result(result)
                         continue
-                    message = ('Результат предыдущего Add Modfile неизвестен. Автоматическая повторная отправка '
-                        'заблокирована во избежание дубликата. Проверьте Files на mod.io; журнал сохранён.')
-                    if entry.get('create_error'):
-                        message += '\nИсходная ошибка: ' + entry['create_error']
-                    raise ApiError(message)
+                    history = entry.get('forced_retries', [])
+                    if not force_retry_id or any(attempt['id'] == force_retry_id for attempt in history):
+                        message = ('Результат предыдущего Add Modfile неизвестен. Автоматическая повторная отправка '
+                            'заблокирована во избежание дубликата. Проверьте Files на mod.io; журнал сохранён. '
+                            'Если файла нет, в очереди нажмите «Принудительно отправить выбранную».')
+                        if entry.get('create_error'):
+                            message += '\nИсходная ошибка: ' + entry['create_error']
+                        raise ApiError(message)
+                    # Consume one explicit retry per ZIP, durably before any new POST.
+                    # Replaying the queue after a crash cannot reuse this permission.
+                    entry.setdefault('forced_retries', []).append({
+                        'id': force_retry_id, 'at': timestamp(),
+                        'previous_status': entry['status'],
+                        'create_started': entry.get('create_started'),
+                        'create_error': entry.get('create_error', entry.get('message', '')),
+                        'upload_id': entry.get('upload_id')})
+                    for field in ('upload_id', 'nonce', 'create_started', 'create_error'):
+                        entry.pop(field, None)
+                    entry.update(status='PENDING', message='')
+                    view.update(entry)
+                    save()
                 # No uncertain Add Modfile exists: pending/failed uploads can adopt both targets.
                 entry['target_platforms'] = list(requested)
                 entry.pop('target_platform', None)

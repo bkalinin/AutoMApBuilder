@@ -65,12 +65,48 @@ class PackageTests(unittest.TestCase):
             with self.assertRaises(PipelineError):
                 Package(source).inspect()
 
-    def test_infrastructure_overwrite_rejected(self):
+    def test_uploader_configs_excluded_from_sanitized_package(self):
+        paths = ["Assets/Resources/GameMarkerTemplateConfig.asset",
+                 "Assets/Resources/MapManagerConfig.asset",
+                 "Assets/Resources/MapSkipComponentConfig.asset",
+                 "Assets/resources/gamemarkertemplateconfig.ASSET"]
+        for path in paths:
+            with self.subTest(path=path), tempfile.TemporaryDirectory() as temp:
+                source = Path(temp) / "map.unitypackage"
+                scene = "Assets/MapResources/A/A.unity"
+                make_package(source, [(path, b"foreign uploader state"), (scene, b"scene")])
+                pkg = Package(source).inspect()
+                manifest = pkg.manifest()
+                self.assertEqual(manifest["excluded_count"], 1)
+                excluded = next(e for e in manifest["assets"] if e["path"] == path)
+                self.assertFalse(excluded["allowed"])
+                self.assertIn("keep baseline", excluded["reason"])
+                sanitized = pkg.repack(Path(temp) / "sanitized.unitypackage")
+                fresh = Package(sanitized).inspect()
+                self.assertEqual([(e.path, e.guid) for e in fresh.entries],
+                                 [(scene, f"{2:032x}")])
+                with tarfile.open(sanitized, "r:gz") as archive:
+                    self.assertTrue(all(m.name.startswith(f"{2:032x}/") for m in archive))
+
+    def test_map_owned_configs_still_imported(self):
         with tempfile.TemporaryDirectory() as temp:
-            source = Path(temp) / "bad.unitypackage"
-            make_package(source, [("Assets/Resources/MapManagerConfig.asset", b"state")])
-            with self.assertRaises(PipelineError):
-                Package(source).inspect()
+            source = Path(temp) / "map.unitypackage"
+            paths = ["Assets/MapResources/A/GameMarkerTemplateConfig.asset",
+                     "Assets/MapResources/A/MapMetaConfig.asset"]
+            make_package(source, [(path, b"map data") for path in paths])
+            self.assertEqual([e.path for e in Package(source).inspect().entries if e.allowed], paths)
+
+    def test_infrastructure_overwrite_rejected(self):
+        paths = ["Assets/Editor/settings.asset", "Assets/Scripts/settings.asset",
+                 "Assets/Plugins/settings.asset", "Assets/StreamingAssets/config.json",
+                 "Assets/__CarXMapCombinerJob/state.asset",
+                 "Assets/__carxmapcombinerjob/state.asset"]
+        for path in paths:
+            with self.subTest(path=path), tempfile.TemporaryDirectory() as temp:
+                source = Path(temp) / "bad.unitypackage"
+                make_package(source, [(path, b"state")])
+                with self.assertRaises(PipelineError):
+                    Package(source).inspect()
 
 class TransactionTests(unittest.TestCase):
     def setUp(self):

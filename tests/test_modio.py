@@ -38,7 +38,10 @@ class FakeClient(Client):
         return self.server[-1] if self.server else None
 
     def modfile(self, mod_id, modfile_id):
-        return next(row for row in self.server if row['id'] == modfile_id)
+        result = next((row for row in self.server if row['id'] == modfile_id), None)
+        if result is None:
+            raise ApiError('The requested file id could not be found.', 404, 14000)
+        return result
 
 
 class ModioTests(unittest.TestCase):
@@ -71,6 +74,7 @@ class ModioTests(unittest.TestCase):
         self.assertEqual(first['status'], 'PARTIAL')
         self.assertEqual([r['status'] for r in first['files']], ['UPLOADED', 'UPLOADED', 'FAILED'])
         other = FakeClient()
+        other.server = list(client.server)
         second = upload_run(self.directory, self.state, TARGET, other)
         self.assertEqual(other.created, ['xbox'])
         self.assertEqual(second['status'], 'UPLOADED')
@@ -118,6 +122,138 @@ class ModioTests(unittest.TestCase):
         entry.pop('filesize')
         with patch.object(client, 'rows', return_value=[row]):
             self.assertEqual(client.reconcile(TARGET['mod_id'], entry), row)
+
+    def test_forced_retry_sends_uncertain_zip_once_even_after_worker_restart(self):
+        self.fixture()
+        client = FakeClient()
+        client.ambiguous = True
+        upload_run(self.directory, self.state, TARGET, client)
+        with patch.object(client, 'reconcile', return_value=None):
+            report = upload_run(self.directory, self.state, TARGET, client, force_retry_id='click-1')
+            self.assertEqual(report['files'][0]['status'], 'UNCERTAIN')
+            self.assertEqual(client.created, ['steam', 'steam'])
+            # Same persisted queue request after a crash must not grant another POST.
+            upload_run(self.directory, self.state, TARGET, client, force_retry_id='click-1')
+            upload_run(self.directory, self.state, TARGET, client)
+            self.assertEqual(client.created, ['steam', 'steam'])
+            client.ambiguous = False
+            report = upload_run(self.directory, self.state, TARGET, client, force_retry_id='click-2')
+        self.assertEqual(report['status'], 'UPLOADED')
+        self.assertEqual(client.created, ['steam', 'steam', 'steam'])
+        history = report['files'][0]['forced_retries']
+        self.assertEqual([row['id'] for row in history], ['click-1', 'click-2'])
+        self.assertEqual(history[0]['create_error'], 'Timeout')
+        self.assertEqual(self.manifest.read_bytes(), self.before)
+
+    def test_forced_retry_keeps_successes_and_starts_fresh_multipart_session(self):
+        self.fixture(('steam', 'xbox'))
+        client = FakeClient()
+        original = client.add_file
+        def add_file(mod_id, entry, **kwargs):
+            client.ambiguous = entry['platform'] == 'xbox'
+            return original(mod_id, entry, **kwargs)
+        with patch.object(client, 'add_file', side_effect=add_file):
+            upload_run(self.directory, self.state, TARGET, client)
+        journal_path = self.state / 'modio-uploads.json'
+        journal = json.loads(journal_path.read_text(encoding='utf-8'))
+        entry = next(row for row in journal['entries'].values() if row['platform'] == 'xbox')
+        entry.update(upload_id='old-session', nonce='old-nonce')
+        write_json(journal_path, journal)
+        def multipart(mod_id, path, entry, save):
+            self.assertNotIn('upload_id', entry)
+            self.assertNotIn('nonce', entry)
+            saved = json.loads(journal_path.read_text(encoding='utf-8'))
+            consumed = next(row for row in saved['entries'].values() if row['platform'] == 'xbox')
+            self.assertEqual(consumed['forced_retries'][0]['id'], 'retry-xbox')
+            return 'new-session'
+        client.ambiguous = False
+        with patch.object(client, 'reconcile', return_value=None), \
+                patch('mapcombiner.uploads.MULTIPART_THRESHOLD', 1), \
+                patch.object(client, 'multipart', side_effect=multipart) as parts:
+            report = upload_run(self.directory, self.state, TARGET, client, force_retry_id='retry-xbox')
+        self.assertEqual(report['status'], 'UPLOADED')
+        self.assertEqual(client.created, ['steam', 'xbox', 'xbox'])
+        self.assertEqual(parts.call_count, 1)
+        self.assertEqual(report['files'][1]['forced_retries'][0]['upload_id'], 'old-session')
+
+    def test_forced_retry_reconciles_before_resending_and_does_not_ignore_get_failure(self):
+        self.fixture()
+        client = FakeClient()
+        client.ambiguous = True
+        upload_run(self.directory, self.state, TARGET, client)
+        with patch.object(client, 'reconcile', side_effect=ApiError('Offline')):
+            report = upload_run(self.directory, self.state, TARGET, client, force_retry_id='click')
+        self.assertEqual(report['files'][0]['status'], 'UNCERTAIN')
+        self.assertNotIn('forced_retries', report['files'][0])
+        report = upload_run(self.directory, self.state, TARGET, client, force_retry_id='click')
+        self.assertEqual(report['status'], 'UPLOADED')
+        self.assertEqual(client.created, ['steam'])
+
+    def test_deleted_platform_files_are_sent_again_and_new_ids_are_saved(self):
+        jobs = self.fixture(('steam', 'playstation', 'xbox'))
+        client = FakeClient()
+        first = upload_run(self.directory, self.state, TARGET, client)
+        old_ids = [row['modfile_id'] for row in first['files']]
+        client.server.clear()  # User deleted all three files in mod.io Files.
+        second = upload_run(self.directory, self.state, TARGET, client)
+        self.assertEqual(second['status'], 'UPLOADED')
+        self.assertEqual(client.created, ['steam', 'playstation', 'xbox'] * 2)
+        self.assertFalse(set(old_ids) & {row['modfile_id'] for row in second['files']})
+        self.assertEqual([row['removed_modfiles'][0]['modfile_id'] for row in second['files']], old_ids)
+        third = upload_run(self.directory, self.state, TARGET, client)
+        self.assertEqual(third['status'], 'UPLOADED')
+        self.assertEqual(len(client.created), 6)
+        self.assertTrue(all('уже есть' in row['message'] for row in third['files']))
+        self.assertEqual(self.before, self.manifest.read_bytes())
+        self.assertTrue(all(sha256(Path(row['archive'])) == row['archive_sha256'] for row in jobs))
+
+    def test_only_deleted_platform_reuploads_with_fresh_multipart_session(self):
+        self.fixture(('steam', 'playstation'))
+        client = FakeClient()
+        first = upload_run(self.directory, self.state, TARGET, client)
+        deleted_id = first['files'][1]['modfile_id']
+        client.server = [row for row in client.server if row['id'] != deleted_id]
+        journal_path = self.state / 'modio-uploads.json'
+        journal = json.loads(journal_path.read_text(encoding='utf-8'))
+        entry = next(row for row in journal['entries'].values() if row['platform'] == 'playstation')
+        entry.update(upload_id='consumed-session', nonce='old-nonce')
+        write_json(journal_path, journal)
+        def multipart(mod_id, path, entry, save):
+            self.assertNotIn('modfile_id', entry)
+            self.assertNotIn('upload_id', entry)
+            self.assertNotIn('nonce', entry)
+            return 'new-session'
+        with patch('mapcombiner.uploads.MULTIPART_THRESHOLD', 1), \
+                patch.object(client, 'multipart', side_effect=multipart) as parts:
+            report = upload_run(self.directory, self.state, TARGET, client)
+        self.assertEqual(report['status'], 'UPLOADED')
+        self.assertEqual(client.created, ['steam', 'playstation', 'playstation'])
+        self.assertEqual(parts.call_count, 1)
+
+    def test_lookup_errors_do_not_erase_success_or_trigger_new_upload(self):
+        self.fixture()
+        client = FakeClient()
+        first = upload_run(self.directory, self.state, TARGET, client)
+        for error in (ApiError('Timeout'), ApiError('Denied', 403, 15006),
+                      ApiError('Unavailable', 500), ApiError('Mod missing', 404, 15022)):
+            with self.subTest(error=str(error)), patch.object(client, 'modfile', side_effect=error):
+                report = upload_run(self.directory, self.state, TARGET, client)
+            self.assertEqual(report['status'], 'NEEDS_REVIEW')
+            self.assertEqual(report['files'][0]['modfile_id'], first['files'][0]['modfile_id'])
+        self.assertEqual(client.created, ['steam'])
+
+    def test_deleted_file_timeout_still_requires_reconciliation_before_repeat(self):
+        self.fixture()
+        client = FakeClient()
+        upload_run(self.directory, self.state, TARGET, client)
+        client.server.clear()
+        client.ambiguous = True
+        report = upload_run(self.directory, self.state, TARGET, client)
+        self.assertEqual(report['files'][0]['status'], 'UNCERTAIN')
+        self.assertNotIn('modfile_id', report['files'][0])
+        with patch.object(client, 'reconcile', return_value=None):
+            upload_run(self.directory, self.state, TARGET, client)
+        self.assertEqual(client.created, ['steam', 'steam'])
 
     def test_reconcile_rejects_wrong_or_ambiguous_files(self):
         client = Client(5892, 'test-oauth-secret')
@@ -282,6 +418,7 @@ class ModioTests(unittest.TestCase):
         self.assertEqual(self.before, self.manifest.read_bytes())
         other = FakeClient()
         # Same manually chosen bytes also deduplicate across a standalone upload.
+        other.server = list(client.server)
         result = upload_run(None, self.state, TARGET, other, overrides={'steam': str(steam)})
         self.assertEqual(result['status'], 'UPLOADED')
         self.assertFalse(other.created)
@@ -382,6 +519,37 @@ class ModioTests(unittest.TestCase):
         self.assertNotIn(b'dummy-oauth-token', vault.path.read_bytes())
         vault.delete()
         self.assertFalse(vault.exists())
+
+    def test_transport_diagnostics_distinguish_timeout_and_access_denied(self):
+        client = Client(5892, 'test-oauth-secret')
+        for error, expected in ((TimeoutError('private details'), 'Истёк таймаут'),
+                                (PermissionError(13, 'private details'), 'Отказ в доступе')):
+            for phase in ('request', 'getresponse'):
+                with self.subTest(error=type(error).__name__, phase=phase), \
+                        patch('mapcombiner.modio_client.http.client.HTTPSConnection') as connect:
+                    getattr(connect.return_value, phase).side_effect = error
+                    with self.assertRaises(ApiError) as caught:
+                        client.request('POST', '/files', body=b'')
+                message = str(caught.exception)
+                self.assertIn(expected, message)
+                self.assertIn('отправка запроса' if phase == 'request' else 'ожидание ответа', message)
+                self.assertNotIn(client.token, message)
+                self.assertNotIn('private details', message)
+                if isinstance(error, PermissionError):
+                    self.assertIn('errno=13', message)
+                    self.assertNotIn('таймаут', message)
+
+    def test_local_file_failure_is_not_reported_as_network_error(self):
+        client = Client(5892, 'test-oauth-secret')
+        error = PermissionError(13, 'private details', 'C:/test-oauth-secret/queue.json')
+        with patch('mapcombiner.modio_client.http.client.HTTPSConnection') as connect:
+            connect.return_value.request.side_effect = error
+            with self.assertRaises(ApiError) as caught:
+                client.request('POST', '/files', body=b'')
+        self.assertIn('Ошибка локального файла', str(caught.exception))
+        self.assertIn('queue.json', str(caught.exception))
+        self.assertNotIn(client.token, str(caught.exception))
+        self.assertNotIn('private details', str(caught.exception))
 
 
 if __name__ == '__main__':

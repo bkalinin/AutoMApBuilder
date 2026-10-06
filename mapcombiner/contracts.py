@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import time
 
 class PipelineError(RuntimeError):
     def __init__(self, message, status="BLOCKER", details=None):
@@ -22,7 +23,16 @@ def write_json(path, value):
         stream.write("\n")
         stream.flush()
         os.fsync(stream.fileno())
-    os.replace(tmp, path)
+    # Windows readers can briefly prevent replacing the destination. Retry only
+    # that atomic operation; never truncate the last good state or hide failure.
+    for attempt in range(11):
+        try:
+            os.replace(tmp, path)
+            break
+        except PermissionError as error:
+            if os.name != 'nt' or getattr(error, 'winerror', None) not in (5, 32, 33) or attempt == 10:
+                raise
+            time.sleep(.05)
 
 def sha256(path):
     digest = hashlib.sha256()

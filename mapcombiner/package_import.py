@@ -64,7 +64,11 @@ def decision(path, directory):
     folded = path.casefold()
     if any(folded == p.casefold() or folded.startswith(p.casefold() + "/") for p in PROTECTED_DIRS):
         raise PipelineError(f"Package tries to overwrite infrastructure: {path}")
-    if folded in {p.casefold() for p in PROTECTED_FILES} or folded.startswith("assets/__carxmapcombiner"):
+    if folded in {p.casefold() for p in PROTECTED_FILES}:
+        # Authors may export SDK dependencies with a map. Never import their
+        # copies of uploader configuration; retain the project's own assets.
+        return False, "uploader configuration; keep baseline asset"
+    if folded.startswith("assets/__carxmapcombiner"):
         raise PipelineError(f"Package tries to overwrite protected state: {path}")
     if any(p.casefold() in {"editor", ".git", ".svn", ".hg"} for p in PurePosixPath(path).parts):
         return False, "Editor or repository-control content"

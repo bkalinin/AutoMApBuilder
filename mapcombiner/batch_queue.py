@@ -81,7 +81,9 @@ def new_item(config, inputs, platforms, *, validate=False, ignore_warnings=True,
             'results': {}, 'attempts': [], 'fingerprint': None, 'upload_report': None}
 
 
-def retry(item, *, upload_only=False):
+def retry(item, *, upload_only=False, force_upload=False):
+    if force_upload and not upload_only:
+        raise ValueError('Принудительный повтор доступен только для отправки готовых ZIP.')
     if upload_only:
         if not item['upload'] or not artifacts(item):
             raise ValueError('Нет готовых ZIP или отправка выключена')
@@ -94,6 +96,9 @@ def retry(item, *, upload_only=False):
         if item['upload']:
             item['upload_status'] = 'PENDING'
     item['message'] = ''
+    item.pop('force_upload_retry_id', None)
+    if force_upload:
+        item['force_upload_retry_id'] = uuid.uuid4().hex
 
 
 def artifacts(item):
@@ -215,6 +220,12 @@ def execute(directory, token_path, *, recover=False, runner=None, check_repos=No
             save(directory, data)
             print('[queue] ' + data.get('message', ''), flush=True)
 
+        def upload_progress(message):
+            # Progress is transient UI text. Writing queue.json / report.html
+            # inside the HTTP body generator can interrupt the actual upload.
+            data['message'] = message
+            print('[queue] ' + message, flush=True)
+
         def stage(item, step):
             if stopped():
                 raise QueuePause('Очередь остановлена. Готовые этапы сохранены.')
@@ -261,18 +272,20 @@ def execute(directory, token_path, *, recover=False, runner=None, check_repos=No
                 target = item.get('target')
                 if not target or (str(target['mod_id']), str(target['game_id'])) != (item['mod_id'], item['game_id']):
                     raise ValueError('Проверьте Mod ID → название для этой карты.')
-                client = client_factory(item['game_id'], cancelled=stopped, progress=lambda text: persist(text))
+                client = client_factory(item['game_id'], cancelled=stopped, progress=upload_progress)
                 def notify(report):
                     item['upload_report'] = copy.deepcopy(report)
                     item['upload_status'] = report['status']
                     save(directory, data)
-                report = uploader(item_dir, item['config']['state_root'], target, client, notify=notify)
+                options = {'force_retry_id': item['force_upload_retry_id']} if item.get('force_upload_retry_id') else {}
+                report = uploader(item_dir, item['config']['state_root'], target, client, notify=notify, **options)
                 item['upload_report'] = report
                 item['upload_status'] = report['status']
             except Exception as error:
                 item['upload_status'] = 'FAILED'
                 item['upload_error'] = client.safe(error) if client else str(error)
             item['upload_retry'] = False
+            item.pop('force_upload_retry_id', None)
             persist()
             if stopped():
                 item['upload_retry'] = True

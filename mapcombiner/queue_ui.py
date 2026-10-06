@@ -7,7 +7,7 @@ import sys
 from PySide6.QtCore import Qt, QProcess, QProcessEnvironment, QTimer, Signal
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel,
     QTableWidget, QTableWidgetItem, QAbstractItemView, QHeaderView, QFileDialog, QCheckBox,
-    QPlainTextEdit, QDialog, QDialogButtonBox, QFormLayout, QLineEdit, QComboBox)
+    QPlainTextEdit, QDialog, QDialogButtonBox, QFormLayout, QLineEdit, QComboBox, QMessageBox)
 
 from . import batch_queue as batch
 from .contracts import write_json
@@ -57,9 +57,12 @@ class ItemDialog(QDialog):
             form.addRow(label, field)
         self.overrides = QCheckBox('Заменить дополнительные файлы')
         self.overrides.setChecked(item['inputs'].get('overrides_enabled', False))
+        for key in ('meta', 'preview', 'icon'):
+            self.inputs[key].textChanged.connect(self.enable_overrides_for_file)
         form.addRow(self.overrides)
         override_note = QLabel('Можно заменить только MapMetaConfig, оставив оба изображения пустыми. '
-                              'Для замены изображений укажите Preview и Preview Mini вместе.')
+                              'Preview и Preview Mini указывайте вместе; MapMetaConfig для этого не нужен. '
+                              'При вводе или выборе файла замена включается автоматически.')
         override_note.setWordWrap(True)
         form.addRow(override_note)
         self.platforms = {}
@@ -95,6 +98,10 @@ class ItemDialog(QDialog):
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
 
+    def enable_overrides_for_file(self, path):
+        if path.strip().strip('"'):
+            self.overrides.setChecked(True)
+
     def browse(self, field, key):
         filt = 'Unity package (*.unitypackage)' if key == 'package' else 'Unity asset (*.asset)' if key == 'meta' else 'Images (*.png *.jpg *.jpeg *.tga *.tif *.tiff *.bmp)'
         path, _ = QFileDialog.getOpenFileName(self, 'Выберите файл', field.text(), filt)
@@ -102,10 +109,14 @@ class ItemDialog(QDialog):
             field.setText(path)
 
     def submit(self):
+        self.error.clear()
         try:
             inputs = {k: (f.currentText() if isinstance(f, QComboBox) else f.text()).strip().strip('"') for k, f in self.inputs.items()}
             inputs['overrides_enabled'] = self.overrides.isChecked()
             if not inputs['overrides_enabled']:
+                if any(inputs[key] for key in ('meta', 'preview', 'icon')):
+                    raise ValueError('Указаны дополнительные файлы, но замена выключена. '
+                                     'Включите «Заменить дополнительные файлы» или очистите их пути.')
                 for key in ('meta', 'preview', 'icon'):
                     inputs.pop(key, None)
             if not Path(inputs['package']).is_file() or Path(inputs['package']).suffix.lower() != '.unitypackage':
@@ -197,6 +208,10 @@ class QueuePanel(QWidget):
         for button in (self.retry_build_button, self.retry_upload_button, self.report_button):
             row.addWidget(button)
         layout.addLayout(row)
+        self.force_upload_button = QPushButton('Принудительно отправить выбранную')
+        self.force_upload_button.setToolTip('Одна новая попытка для загрузок с неизвестным результатом. '
+                                            'Сначала проверьте, что этих файлов нет в Files на mod.io.')
+        layout.addWidget(self.force_upload_button)
         self.new_button = QPushButton('Новая очередь')
         layout.addWidget(self.new_button, alignment=Qt.AlignmentFlag.AlignLeft)
         self.status = QLabel('Добавьте карты в очередь.')
@@ -213,6 +228,7 @@ class QueuePanel(QWidget):
         self.edit_button.clicked.connect(self.edit_item)
         self.remove_button.clicked.connect(self.remove_item)
         self.table.itemSelectionChanged.connect(self.show_details)
+        self.table.itemSelectionChanged.connect(self.update_controls)
         self.table.cellDoubleClicked.connect(lambda *_: self.edit_item())
         self.lookup_button.clicked.connect(self.lookup)
         self.start_button.clicked.connect(lambda: self.start())
@@ -221,6 +237,7 @@ class QueuePanel(QWidget):
         self.recover_button.clicked.connect(lambda: self.start(recover=True))
         self.retry_build_button.clicked.connect(lambda: self.retry_selected(False))
         self.retry_upload_button.clicked.connect(lambda: self.retry_selected(True))
+        self.force_upload_button.clicked.connect(lambda: self.retry_selected(True, force=True))
         self.report_button.clicked.connect(lambda: host.open_path(self.directory / 'report.html'))
         self.new_button.clicked.connect(self.new_queue)
         if self.pointer.is_file():
@@ -367,12 +384,47 @@ class QueuePanel(QWidget):
         self.update_controls()
         self.activityChanged.emit()
 
-    def retry_selected(self, upload_only):
+    def uncertain_uploads(self, item):
+        if not item or not item['upload']:
+            return []
+        ready = {row['step']: row for row in batch.artifacts(item)}
+        return [row for row in (item.get('upload_report') or {}).get('files', [])
+                if row.get('status') in ('CREATING', 'UNCERTAIN') and not row.get('modfile_id')
+                and row.get('platform') in ready
+                and row.get('sha256') == ready[row['platform']].get('archive_sha256')]
+
+    def retry_selected(self, upload_only, *, force=False):
         item = self.selected()
         if not item or self.busy or self.external_busy() or self.data.get('active'):
             return
         try:
-            batch.retry(item, upload_only=upload_only)
+            if force:
+                rows = self.uncertain_uploads(item)
+                if not rows:
+                    raise ValueError('Нет загрузок с неизвестным результатом для повторной отправки.')
+                target = item.get('target') or {}
+                if (str(target.get('game_id')), str(target.get('mod_id'))) != (item['game_id'], item['mod_id']):
+                    raise ValueError('Сначала проверьте Mod ID → название выбранной карты.')
+                files = '\n'.join(f'{batch.LABELS[row["platform"]]}: {row["filename"]}' for row in rows)
+                answer = QMessageBox.question(self, 'Повторная отправка в mod.io',
+                    f'{target.get("name", "")} · Mod #{item["mod_id"]}\n\n{files}\n\n'
+                    'Вы проверили Files на mod.io, включая ожидающие проверки файлы, и этих ZIP там нет?\n'
+                    'Будет разрешена одна новая попытка. Если файл уже принят mod.io, возможен дубликат. '
+                    'Успешно отправленные платформы будут пропущены; пересборка не нужна.',
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No)
+                if answer != QMessageBox.StandardButton.Yes:
+                    return
+                # The modal dialog lets the polling timer replace self.data.
+                # Apply the confirmation to the live item, never the stale copy.
+                current = next((row for row in self.data['items'] if row['id'] == item['id']), None)
+                if (self.busy or self.external_busy() or self.data.get('active')
+                        or current is None or current.get('target') != target
+                        or current['mod_id'] != item['mod_id'] or current['game_id'] != item['game_id']
+                        or self.uncertain_uploads(current) != rows):
+                    raise ValueError('Состояние карты изменилось. Проверьте выбранную карту и повторите отправку.')
+                item = current
+            batch.retry(item, upload_only=upload_only, force_upload=force)
             self.persist()
             self.start()
         except Exception as error:
@@ -424,6 +476,9 @@ class QueuePanel(QWidget):
         value = bytes(self.process.readAllStandardOutput()).decode('utf-8', errors='replace').strip()
         if value:
             self.host.log.appendPlainText(value)
+            updates = [line[len('[queue] '):] for line in value.splitlines() if line.startswith('[queue] ')]
+            if updates:
+                self.status.setText(updates[-1])
 
     def finished(self, *_):
         self.read_output()
@@ -440,6 +495,7 @@ class QueuePanel(QWidget):
                        self.lookup_button, self.retry_build_button, self.retry_upload_button, self.new_button):
             button.setEnabled(allowed and not recovery)
         self.start_button.setEnabled(allowed and bool(self.data) and not recovery)
+        self.force_upload_button.setEnabled(allowed and not recovery and bool(self.uncertain_uploads(self.selected())))
         self.recover_button.setVisible(recovery and not busy)
         self.recover_button.setEnabled(allowed)
         running = bool(self.directory and is_running(self.directory))

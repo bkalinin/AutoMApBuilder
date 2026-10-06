@@ -11,6 +11,7 @@ from .contracts import PipelineError, sha256, timestamp, write_json
 from .pipeline import build
 from .platforms import PLATFORMS
 from .reports import render_run
+from .report_findings import collect_findings
 
 SUCCESS = {'PASS', 'WARNING'}
 TERMINAL = SUCCESS | {'FAILED', 'BLOCKER', 'CANCELLED', 'NeedsUserInput'}
@@ -84,6 +85,7 @@ def summary(result, step, job):
     path = Path(job) / 'validation.json'
     if path.exists():
         row['validation'] = json.loads(path.read_text(encoding='utf-8-sig'))
+    row['report_findings'] = collect_findings(result, result.get('log_directory') or job, row.get('validation'))
     return row
 
 

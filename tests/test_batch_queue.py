@@ -89,6 +89,43 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(result['status'], 'DONE')
         self.assertEqual(len(self.calls), 4)
 
+    def test_force_upload_retry_is_forwarded_once_without_rebuilding(self):
+        self.add('one', upload=True)
+        result = self.execute()
+        item = result['items'][0]
+        batch.retry(item, upload_only=True, force_upload=True)
+        retry_id = item['force_upload_retry_id']
+        batch.save(self.directory, result)
+        calls = len(self.calls)
+        received = []
+        def upload(directory, state, target, client, notify, force_retry_id=None):
+            received.append(force_retry_id)
+            return self.uploader(directory, state, target, client, notify)
+        result = batch.execute(self.directory, self.root / 'unused-token', runner=self.runner,
+                               check_repos=lambda _: None, uploader=upload,
+                               client_factory=lambda *a, **k: SimpleNamespace(safe=str))
+        self.assertEqual(received, [retry_id])
+        self.assertEqual(len(self.calls), calls)
+        self.assertNotIn('force_upload_retry_id', result['items'][0])
+        batch.retry(result['items'][0], upload_only=True, force_upload=True)
+        self.assertNotEqual(result['items'][0]['force_upload_retry_id'], retry_id)
+        batch.retry(result['items'][0], upload_only=True)
+        self.assertNotIn('force_upload_retry_id', result['items'][0])
+
+    def test_upload_progress_does_not_write_queue_while_ui_reads_it(self):
+        self.add('one', upload=True)
+        def upload(directory, state, target, client, notify):
+            with (self.directory / 'queue.json').open('rb'), \
+                    patch.object(batch, 'save', side_effect=AssertionError('Progress must not save state')):
+                for percent in range(101):
+                    client.progress(f'Отправка ZIP: {percent}%')
+            return self.uploader(directory, state, target, client, notify)
+        result = batch.execute(self.directory, self.root / 'unused-token', runner=self.runner,
+                               check_repos=lambda _: None, uploader=upload,
+                               client_factory=lambda *a, **k: SimpleNamespace(safe=str, progress=k['progress']))
+        self.assertEqual(result['status'], 'DONE')
+        self.assertEqual(result['items'][0]['upload_status'], 'UPLOADED')
+
     def test_retry_failed_platform_does_not_repeat_validation_or_steam(self):
         self.add('one', validate=True)
         self.failures[('one', 'build', 'playstation')] = 'FAILED'
