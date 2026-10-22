@@ -73,6 +73,20 @@ class ReportTests(unittest.TestCase):
         self.assertIn('2000000', findings[1]['detail'])
         self.assertIn('7', findings[1]['detail'])
 
+    def test_sunlight_fix_keeps_values_and_object_in_report_for_all_platforms(self):
+        result = dict(status='WARNING', cleanup_verified=True, map_fixes={'warnings': [dict(
+            asset='Assets/MapResources/watergrasshill/watergrasshill.unity',
+            context='root/Directional Light',
+            issue='High directional light intensity corrected: 16309.391 Lux -> 100 Lux.')]})
+        rows = [summary(result, step, self.root) for step in ('validation', 'steam', 'playstation', 'xbox')]
+        html = self.render(rows)
+        self.assertEqual(html.count('Высокая интенсивность солнца исправлена:'), 1)
+        for text in ('Освещение: высокая интенсивность солнца', '16309.391 Lux', '100 Lux',
+                     'root/Directional Light', 'CameraTest, Steam, PlayStation, Xbox'):
+            self.assertIn(text, html)
+        self.assertNotIn('Причина WARNING не сохранена', html)
+        self.assertTrue(all(row['status'] == 'WARNING' for row in rows))
+
     def test_trace_shows_mismatch_and_incomplete_without_changing_status(self):
         self.write('material-trace.json', {'counts': {'MATCH': 10, 'MISMATCH': 1, 'INCOMPLETE': 1},
             'uses': [dict(status='MISMATCH', hierarchy=['root', 'toolbox'], slot=0, renderer='MeshRenderer',

@@ -8,6 +8,18 @@ namespace CarXMapCombiner
     // This is a limited property conversion, not a translation of arbitrary shader graphs.
     public static class MaterialShaderConversion
     {
+        public static Material FlattenVariant(Material material)
+        {
+            if (!material.isVariant) return null;
+            Material parent = material.parent;
+            // Unity resolves inherited properties and overrides when clearing the
+            // parent. Do this only on a writable map asset or a map-only copy.
+            material.parent = null;
+            if (material.isVariant)
+                throw new System.InvalidOperationException("Could not flatten Material Variant: " + material.name);
+            return parent;
+        }
+
         public static string[] TextureInputs(string destination) =>
             destination == "_BaseColorMap" ? new[] { destination, "_BaseMap", "_UnlitColorMap", "_MainTex" }
             : destination == "_NormalMap" ? new[] { destination, "_BumpMap" }

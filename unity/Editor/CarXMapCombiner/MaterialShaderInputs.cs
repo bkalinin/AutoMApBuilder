@@ -50,9 +50,16 @@ namespace CarXMapCombiner
         {
             if (missing) return textures.TryGetValue(name, out value);
             value = default;
-            if (!source.HasProperty(name)) return false;
+            if (!HasTexture(source, name)) return false;
             value = (source.GetTexture(name), source.GetTextureScale(name), source.GetTextureOffset(name));
             return true;
+        }
+        public static bool HasTexture(Material material, string name)
+        {
+            // Variants may retain serialized properties absent from their current
+            // shader. HasProperty alone can then allow an invalid GetTexture call.
+            int index = material.shader != null ? material.shader.FindPropertyIndex(name) : -1;
+            return index >= 0 && material.shader.GetPropertyType(index) == ShaderPropertyType.Texture;
         }
         public IEnumerable<string> TextureNames()
         {

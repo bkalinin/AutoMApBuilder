@@ -35,6 +35,7 @@ def explain_warning(issue):
         return ('Преобразование в HDRP/Lit пропущено: сложные текстурные входы или смешивание слоёв '
                 'нельзя перенести без потерь. Исходный материал и шейдер сохранены. Проверьте его вид в игре.')
     prefixes = {
+        'High directional light intensity corrected: ': 'Высокая интенсивность солнца исправлена: ',
         'Minimap bounds could not be repaired: ': 'Не удалось исправить границы миникарты: ',
         'Invalid renderer bounds excluded: ': 'Некорректные границы объекта исключены из расчёта области: ',
         'Oversized bounds excluded from automatic area only: ': 'Слишком большой объект исключён только из расчёта области: ',
@@ -70,7 +71,10 @@ def collect_findings(result, directory=None, validation=None):
                        if change.get('asset') == warning.get('asset') and change.get('property') == 'shader']
             if changed:
                 detail += ' Затем записана замена шейдера на ' + str(changed[-1].get('newValue')) + '. Это сообщение относится к состоянию до исправления.'
-        add('warning', 'Материалы и подготовка карты', detail, asset=warning.get('asset', ''),
+        title = ('Освещение: высокая интенсивность солнца'
+                 if issue.startswith('High directional light intensity corrected: ')
+                 else 'Материалы и подготовка карты')
+        add('warning', title, detail, asset=warning.get('asset', ''),
             context=warning.get('context', ''), raw=issue, source='material-validation.txt')
 
     validation = validation or result.get('validation') or {}

@@ -79,7 +79,7 @@ namespace CarXMapCombiner
             var assigned = Profile(material);
             string assetPath = AssetDatabase.GetAssetPath(material);
             string textures = string.Join(" ", new[] { "_BaseColorMap", "_BaseMap", "_MainTex", "_UnlitColorMap" }
-                .Where(material.HasProperty).Select(p => material.GetTexture(p)).Where(t => t != null).Select(Asset));
+                .Where(p => MaterialShaderInputs.HasTexture(material, p)).Select(p => material.GetTexture(p)).Where(t => t != null).Select(Asset));
             bool foliageProfile = assigned != null && Words(assigned.name, LeafWords);
             // Combined meshes often retain generic renderer/material names. A Lit Translucent
             // material with no profile is the explicit foliage repair case, independent of names.
@@ -126,6 +126,7 @@ namespace CarXMapCombiner
                         if (renderer != null && renderer.gameObject.scene == scene) renderers.Add(renderer);
             var writable = new HashSet<string>(writableMaterialPaths ?? Array.Empty<string>(), StringComparer.Ordinal);
             var roles = new Dictionary<Material, HashSet<int>>();
+            var variantParents = new HashSet<Material>();
             // Snapshot all uses before editing any material. A material shared by foliage,
             // trunk and non-tree slots must get separate bindings instead of a global edit.
             foreach (var renderer in renderers)
@@ -134,6 +135,10 @@ namespace CarXMapCombiner
                     Classify(renderer, material, out bool tree, out bool foliage);
                     if (!roles.TryGetValue(material, out var uses)) roles.Add(material, uses = new HashSet<int>());
                     uses.Add(!tree ? -1 : foliage ? 1 : 0);
+                    // Editing a parent in place would silently change other scene
+                    // variants before their conversion/skip decisions are made.
+                    for (var parent = material.parent; parent != null; parent = parent.parent)
+                        if (!variantParents.Add(parent)) break;
                 }
             var seen = new HashSet<Material>();
             var checkedMaterials = new HashSet<Material>();
@@ -202,7 +207,8 @@ namespace CarXMapCombiner
                             if (!replacements.TryGetValue(key, out output))
                             {
                                 bool editInPlace = writable.Contains(source) && source.EndsWith(".mat", StringComparison.OrdinalIgnoreCase)
-                                    && AssetDatabase.IsMainAsset(original) && roles[original].Count == 1;
+                                    && AssetDatabase.IsMainAsset(original) && roles[original].Count == 1
+                                    && !variantParents.Contains(original);
                                 string path = source;
                                 if (editInPlace)
                                 {
@@ -216,8 +222,11 @@ namespace CarXMapCombiner
                                     path = AssetDatabase.GenerateUniqueAssetPath(folder + "/" + SafeName(original.name) + (foliage ? "_foliage.mat" : tree ? "_tree.mat" : "_lit.mat"));
                                     AssetDatabase.CreateAsset(output, path);
                                     ++report.materialCopies;
-                                    report.Record(source, "mapMaterialCopy", source, path, "Keep baseline/SDK/embedded materials or materials shared across different roles unchanged");
+                                    report.Record(source, "mapMaterialCopy", source, path, "Keep baseline/SDK/embedded materials, variant parents and materials shared across different roles unchanged");
                                 }
+                                Material parent = MaterialShaderConversion.FlattenVariant(output);
+                                if (parent != null)
+                                    report.Record(path, "materialParent", Asset(parent), "null", "Flatten Material Variant before repair; preserve inherited values and overrides");
                                 if (changeShader) ConvertShader(output, source, report,
                                     options.all_materials_hdrp_lit ? "User option: all map renderer materials use HDRP/Lit" : "Tree materials must use HDRP/Lit");
                                 if (foliage && options.auto_fix_foliage_diffusion_profile)
@@ -297,7 +306,7 @@ namespace CarXMapCombiner
                 string[] candidates = MaterialShaderConversion.TextureInputs(destination);
                 foreach (string input in candidates)
                     if (inputs.Texture(input, out var value) && value.texture != null)
-                    { textures[destination] = (value.texture, value.scale, value.offset, material.HasProperty(destination) ? Asset(material.GetTexture(destination)) : "not exposed by source shader", input); break; }
+                    { textures[destination] = (value.texture, value.scale, value.offset, MaterialShaderInputs.HasTexture(material, destination) ? Asset(material.GetTexture(destination)) : "not exposed by source shader", input); break; }
             }
             string colorKey = new[] { "_BaseColor", "_UnlitColor", "_Color" }.FirstOrDefault(k => inputs.Color(k, out _));
             Color color = colorKey != null && inputs.Color(colorKey, out var sourceColor) ? sourceColor : Color.white;
@@ -314,6 +323,8 @@ namespace CarXMapCombiner
             Color emission = MaterialShaderConversion.Emission(material, inputs, out string emissionReason);
             string old = material.shader != null ? material.shader.name : "null";
             material.shader = shader;
+            if (material.shader != shader)
+                throw new JobException("Unity did not retain HDRP/Lit shader assignment: " + Asset(material));
             report.Record(Asset(material), "shader", old, shader.name, reason);
             foreach (var entry in floats)
             {

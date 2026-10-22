@@ -126,6 +126,7 @@ namespace CarXMapCombiner
                 result.mapFixes = new MapFixReport();
                 try
                 {
+                    SunlightPreparation.Apply(scene, result.mapFixes);
                     if (request.mapFixes.repair_minimap_bounds)
                         minimapBounds = MinimapPreparation.Apply(scene, request.validation, result.mapFixes);
                     MapFixes.Apply(scene, request.mapFixes, result.mapFixes, writableMaterialPaths: request.writableMaterialPaths);

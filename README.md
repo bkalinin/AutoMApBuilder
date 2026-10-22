@@ -310,6 +310,15 @@ run in Unity before validation; actual render results are a separate check.
 
 ## Material/Foliage, Fog and HDRI preparation
 
+Before validation and builds on every platform, directional lights above **100 Lux**
+are reduced to **100 Lux**. Values at or below 100 and other light types are unchanged.
+This is the CarX map preparation policy, not a general HDRP recommendation. It also
+covers inactive scene objects and saves prefab instance overrides without changing
+the source prefab. HDRP 16's additional intensity field is synchronized; Unity 6 uses
+the native Light field. The report shows a lighting warning with the scene/object,
+original intensity and applied value (for example, WaterGrassHill: 16309.391 → 100 Lux).
+Exposure and sky brightness are not changed by this rule.
+
     python -m mapcombiner preflight "C:\Users\user\Downloads\ShadowValley_v6.1.unitypackage"
 
 Preparation runs before both build and validate. The development preflight command

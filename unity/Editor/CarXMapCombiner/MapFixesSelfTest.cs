@@ -23,6 +23,88 @@ namespace CarXMapCombiner
             renderer.sharedMaterial = material;
             return renderer;
         }
+        static void CheckVariants(string root, Texture texture, DiffusionProfileSettings foliage)
+        {
+            Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            var parent = new Material(Shader.Find("HDRP/Unlit")) { name = "variant base" };
+            string parentPath = root + "/VariantBase.mat";
+            AssetDatabase.CreateAsset(parent, parentPath);
+            parent.SetTexture("_UnlitColorMap", texture);
+            parent.SetTextureScale("_UnlitColorMap", new Vector2(2, 3));
+            parent.SetColor("_UnlitColor", Color.green);
+            parent.SetFloat("_AlphaCutoffEnable", 1);
+            HDMaterial.SetAlphaCutoff(parent, .37f);
+            HDMaterial.ValidateMaterial(parent);
+            var middle = new Material(parent) { name = "variant middle", parent = parent };
+            string middlePath = root + "/VariantMiddle.mat";
+            AssetDatabase.CreateAsset(middle, middlePath);
+            middle.SetTextureOffset("_UnlitColorMap", new Vector2(.1f, .2f));
+            var owned = new Material(middle) { name = "variant owned", parent = middle };
+            string ownedPath = root + "/VariantOwned.mat";
+            AssetDatabase.CreateAsset(owned, ownedPath);
+            owned.SetTextureScale("_UnlitColorMap", new Vector2(7, 8));
+            owned.SetColor("_UnlitColor", Color.yellow);
+            var baseline = new Material(middle) { name = "variant baseline", parent = middle };
+            string baselinePath = root + "/VariantBaseline.mat";
+            AssetDatabase.CreateAsset(baseline, baselinePath);
+            var sibling = new Material(middle) { name = "variant decoration", parent = middle };
+            string siblingPath = root + "/VariantSibling.mat";
+            AssetDatabase.CreateAsset(sibling, siblingPath);
+            // Parent sorts first: its conversion must not affect any descendant.
+            var parentRenderer = Renderer("A_TreeTrunk", parent, scene);
+            var ownRenderer = Renderer("B_TreeLeaves", owned, scene);
+            ownRenderer.sharedMaterials = new[] { owned, owned };
+            ownRenderer.gameObject.SetActive(false);
+            var baselineRenderer = Renderer("C_TreeLeaves", baseline, scene);
+            var decoration = Renderer("Z_Decoration", sibling, scene);
+            var splatParent = AssetDatabase.LoadAssetAtPath<Material>(root + "/Splat.mat");
+            var skipped = new Material(splatParent) { name = "splat variant", parent = splatParent };
+            string skippedPath = root + "/VariantSkipped.mat";
+            AssetDatabase.CreateAsset(skipped, skippedPath);
+            Renderer("D_TreeLeaves_splat", skipped, scene);
+            var litParent = new Material(Shader.Find("HDRP/Lit"));
+            AssetDatabase.CreateAsset(litParent, root + "/VariantLitBase.mat");
+            litParent.SetFloat("_MaterialID", 5);
+            HDMaterial.SetDiffusionProfile(litParent, null);
+            HDMaterial.ValidateMaterial(litParent);
+            var profileOnly = new Material(litParent) { parent = litParent };
+            string profilePath = root + "/VariantProfile.mat";
+            AssetDatabase.CreateAsset(profileOnly, profilePath);
+            Renderer("E_Combined Mesh", profileOnly, scene);
+            AssetDatabase.SaveAssets();
+            string[] preserved = { parentPath, middlePath, baselinePath, siblingPath, skippedPath };
+            var before = preserved.ToDictionary(p => p, File.ReadAllText);
+            string guid = AssetDatabase.AssetPathToGUID(ownedPath);
+            var options = new MapFixOptions { foliage_profile_path = AssetDatabase.GetAssetPath(foliage) };
+            string[] writable = { parentPath, middlePath, ownedPath, skippedPath, profilePath };
+            var report = new MapFixReport();
+            MapFixes.Apply(scene, options, report, root, writable);
+            Require(ownRenderer.sharedMaterials.All(m => m == owned) && !owned.isVariant
+                && owned.shader.name == "HDRP/Lit", "owned variant flattened in place on repeated inactive slots");
+            Require(owned.GetTexture("_BaseColorMap") == texture && owned.GetColor("_BaseColor") == Color.yellow
+                && owned.GetTextureScale("_BaseColorMap") == new Vector2(7, 8)
+                && owned.GetTextureOffset("_BaseColorMap") == new Vector2(.1f, .2f)
+                && Mathf.Approximately(owned.GetFloat("_AlphaCutoff"), .37f), "variant inherited inputs and overrides survive conversion");
+            Require(HDMaterial.GetDiffusionProfile(owned) == foliage && HDMaterial.ValidateMaterial(owned),
+                "converted variant retains foliage profile and passes HDRP validation");
+            Require(parentRenderer.sharedMaterial != parent && parent.shader.name == "HDRP/Unlit"
+                && baselineRenderer.sharedMaterial != baseline && !baselineRenderer.sharedMaterial.isVariant,
+                "parent and baseline variants repaired through independent copies");
+            Require(decoration.sharedMaterial == sibling && sibling.parent == middle && middle.parent == parent,
+                "unconverted sibling inheritance unchanged");
+            Require(preserved.All(p => File.ReadAllText(p) == before[p]) && skipped.isVariant,
+                "parent hierarchy, baseline and skipped complex variant files unchanged");
+            Require(!profileOnly.isVariant && HDMaterial.GetDiffusionProfile(profileOnly) == foliage
+                && HDMaterial.GetDiffusionProfile(litParent) == null, "profile-only repair flattens variant without changing parent");
+            AssetDatabase.ImportAsset(ownedPath, ImportAssetOptions.ForceUpdate);
+            var reloaded = AssetDatabase.LoadAssetAtPath<Material>(ownedPath);
+            Require(!reloaded.isVariant && reloaded.shader.name == "HDRP/Lit"
+                && reloaded.GetTexture("_BaseColorMap") == texture && HDMaterial.GetDiffusionProfile(reloaded) == foliage
+                && AssetDatabase.AssetPathToGUID(ownedPath) == guid, "converted variant and GUID survive reload");
+            var again = new MapFixReport();
+            MapFixes.Apply(scene, options, again, root, writable);
+            Require(again.changes.Count == 0, "variant repairs are idempotent");
+        }
         public static void Check()
         {
             string root = AutomationBridge.GeneratedRoot + "/MapFixTests";
@@ -242,6 +324,7 @@ namespace CarXMapCombiner
                 bool rejected = false;
                 try { MapFixes.ResolveProfile(options); } catch (JobException) { rejected = true; }
                 Require(rejected, "path/GUID mismatch cannot select another profile");
+                CheckVariants(root, texture, foliage);
                 Debug.Log("Material fix self-tests PASS: Combined Mesh, Lit Translucent None, material ownership, profile hash/reload, scope, inactive LOD, billboard, texture/UV/cutout, profile API, volume copy, Fog, HDRI, registration, dependencies, idempotence, GUID mismatch");
             }
             finally { EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single); }
