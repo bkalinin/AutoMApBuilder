@@ -96,7 +96,7 @@ class WorkflowTests(unittest.TestCase):
     def test_cancel_stops_only_the_owned_batch_process(self):
         repo = self.root / 'repo'
         (repo / 'ProjectSettings').mkdir(parents=True)
-        (repo / 'ProjectSettings/ProjectVersion.txt').write_text('m_EditorVersion: 2023.2.20f1')
+        (repo / 'ProjectSettings/ProjectVersion.txt').write_text('m_EditorVersion: 6000.3.30f1')
         executable = self.root / 'Unity.exe'
         executable.touch()
         job = self.root / 'worker'

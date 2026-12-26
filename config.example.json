@@ -1,6 +1,6 @@
 {
-  "steam_repo": "C:\\Repositories\\MapUploader\\dro-map-uploader",
-  "unity_exe": "C:\\Program Files\\Unity\\Hub\\Editor\\2023.2.20f1\\Editor\\Unity.exe",
+  "steam_repo": "C:\\Repositories\\MapUploaderU6\\dro-map-uploader",
+  "unity_exe": "C:\\Program Files\\Unity\\Hub\\Editor\\6000.3.30f1\\Editor\\Unity.exe",
   "output_root": "C:\\Users\\user\\Documents\\AutoBuildMap",
   "unity_timeout_seconds": 7200,
   "validation": {
@@ -37,15 +37,15 @@
     "foliage_profile_path": "Assets/MapResources/TestMap/Graph/Foliage.asset",
     "foliage_profile_guid": "66567e56d8808594999fbe41b68d83d1"
   },
-  "playstation_repo": "C:\\Repositories\\MapUploaderPS\\dro-map-uploaderPlayStation",
-  "playstation_unity_exe": "C:\\Program Files\\Unity\\Hub\\Editor\\2023.2.20f1\\Editor\\Unity.exe",
+  "playstation_repo": "C:\\Repositories\\MapUploaderU6\\dro-map-uploader-console",
+  "playstation_unity_exe": "C:\\Program Files\\Unity\\Hub\\Editor\\6000.3.30f1\\Editor\\Unity.exe",
   "playstation_map_fixes": {
     "foliage_profile_path": "Assets/MapResources/TestMap/Graph/Foliage.asset",
     "foliage_profile_guid": "66567e56d8808594999fbe41b68d83d1"
   },
   "playstation_reflection_probe_fix": true,
-  "xbox_repo": "C:\\Repositories\\dro-map-uploaderXbox",
-  "xbox_unity_exe": "C:\\Program Files\\Unity\\Hub\\Editor\\6000.0.65f1\\Editor\\Unity.exe",
+  "xbox_repo": "C:\\Repositories\\MapUploaderU6\\dro-map-uploader-console",
+  "xbox_unity_exe": "C:\\Program Files\\Unity\\Hub\\Editor\\6000.3.30f1\\Editor\\Unity.exe",
   "xbox_map_fixes": {
     "foliage_profile_path": "Assets/MapResources/TestMap/Graph/Foliage.asset",
     "foliage_profile_guid": "66567e56d8808594999fbe41b68d83d1"

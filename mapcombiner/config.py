@@ -16,13 +16,13 @@ class Config:
     validation: ValidationConfig = field(default_factory=ValidationConfig)
     map_fixes: MapFixConfig = field(default_factory=MapFixConfig)
 
-    playstation_repo: Path = Path(r"C:\Repositories\MapUploaderPS\dro-map-uploaderPlayStation")
-    playstation_unity_exe: Path = Path(r"C:\Program Files\Unity\Hub\Editor\2023.2.20f1\Editor\Unity.exe")
+    playstation_repo: Path = Path(r"C:\Repositories\MapUploaderU6\dro-map-uploader-console")
+    playstation_unity_exe: Path = Path(r"C:\Program Files\Unity\Hub\Editor\6000.3.30f1\Editor\Unity.exe")
     playstation_map_fixes: MapFixConfig = field(default_factory=MapFixConfig)
     playstation_reflection_probe_fix: bool = True
 
-    xbox_repo: Path = Path(r"C:\Repositories\dro-map-uploaderXbox")
-    xbox_unity_exe: Path = Path(r"C:\Program Files\Unity\Hub\Editor\6000.0.65f1\Editor\Unity.exe")
+    xbox_repo: Path = Path(r"C:\Repositories\MapUploaderU6\dro-map-uploader-console")
+    xbox_unity_exe: Path = Path(r"C:\Program Files\Unity\Hub\Editor\6000.3.30f1\Editor\Unity.exe")
     xbox_map_fixes: MapFixConfig = field(default_factory=MapFixConfig)
 
     def worker(self, platform="steam"):
@@ -60,18 +60,18 @@ class Config:
             raise ValueError("playstation_reflection_probe_fix must be true or false")
         local = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local"))
         return cls(
-            Path(values.get("steam_repo", r"C:\Repositories\MapUploader\dro-map-uploader")),
-            Path(values.get("unity_exe", r"C:\Program Files\Unity\Hub\Editor\2023.2.20f1\Editor\Unity.exe")),
+            Path(values.get("steam_repo", r"C:\Repositories\MapUploaderU6\dro-map-uploader")),
+            Path(values.get("unity_exe", r"C:\Program Files\Unity\Hub\Editor\6000.3.30f1\Editor\Unity.exe")),
             Path(values.get("output_root", r"C:\Users\user\Documents\AutoBuildMap")),
             Path(values.get("state_root", local / "CarXMapCombiner")),
             int(values.get("unity_timeout_seconds", 7200)),
             ValidationConfig.load(values.get("validation")),
             MapFixConfig.load(values.get("map_fixes")),
-            Path(values.get("playstation_repo", r"C:\Repositories\MapUploaderPS\dro-map-uploaderPlayStation")),
-            Path(values.get("playstation_unity_exe", r"C:\Program Files\Unity\Hub\Editor\2023.2.20f1\Editor\Unity.exe")),
+            Path(values.get("playstation_repo", r"C:\Repositories\MapUploaderU6\dro-map-uploader-console")),
+            Path(values.get("playstation_unity_exe", r"C:\Program Files\Unity\Hub\Editor\6000.3.30f1\Editor\Unity.exe")),
             MapFixConfig.load({**values.get("map_fixes", {}), **values.get("playstation_map_fixes", {})}),
             reflection_fix,
-            Path(values.get("xbox_repo", r"C:\Repositories\dro-map-uploaderXbox")),
-            Path(values.get("xbox_unity_exe", r"C:\Program Files\Unity\Hub\Editor\6000.0.65f1\Editor\Unity.exe")),
+            Path(values.get("xbox_repo", r"C:\Repositories\MapUploaderU6\dro-map-uploader-console")),
+            Path(values.get("xbox_unity_exe", r"C:\Program Files\Unity\Hub\Editor\6000.3.30f1\Editor\Unity.exe")),
             MapFixConfig.load({**values.get("map_fixes", {}), **values.get("xbox_map_fixes", {})}),
         )

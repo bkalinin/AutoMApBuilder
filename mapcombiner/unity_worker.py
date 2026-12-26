@@ -19,7 +19,7 @@ def install(repo, platform=PLATFORMS["steam"]):
     signature = "public class MapBuilder : MonoBehaviour"
     if original.count(signature) != 1:
         raise PipelineError("Unsupported staged MapBuilder signature; review integration before running")
-    required = ("ValidateSceneAndMirror()", "DuplicateValidComponents(", "CacheData")
+    required = ("ValidateSceneAndMirror()", "DuplicateValidComponents(", "CacheData", "GameCompatibilityGuard.Check(")
     if platform.key == "steam":
         required += ("IMapModComponent",)
     if not all(token in original for token in required):

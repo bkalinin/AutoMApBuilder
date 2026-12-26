@@ -371,9 +371,9 @@ builds sequentially; a combined Validate & Build queue is a later milestone.
 
 | Platform | Unity | Unity build target | MapMetaConfig platform | ZIP suffix |
 | --- | --- | --- | --- | --- |
-| Steam | 2023.2.20f1 | StandaloneWindows | StandaloneWindows | _Steam.zip |
-| PlayStation | 2023.2.20f1 | PS4 | PS4 (100) | _PS.zip |
-| Xbox | 6000.0.65f1 | GameCoreXboxOne | XboxOne (1004) | _Xbox.zip |
+| Steam | 6000.3.30f1 | StandaloneWindows | StandaloneWindows | _Steam.zip |
+| PlayStation | 6000.3.30f1 | PS4 | PS4 (100) | _PS.zip |
+| Xbox | 6000.3.30f1 | GameCoreXboxOne | XboxOne (1004) | _Xbox.zip |
 
 Every platform builds Map + Meta with No Compress / StrictMode, verifies both
 AssetBundles and External copies, creates a non-overwriting ZIP (DEFLATE level 6), then verifies

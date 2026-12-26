@@ -57,8 +57,8 @@ namespace CarXMapCombiner
                 int index = Array.IndexOf(args, "-combinerRequest");
                 if (index < 0 || index + 1 >= args.Length) throw new Exception("Missing -combinerRequest");
                 Load(Path.GetFullPath(args[index + 1]));
-                if (Application.isBatchMode || Application.unityVersion != "2023.2.20f1")
-                    throw new Exception("CameraTest requires a normal Unity 2023.2.20f1 Editor with graphics");
+                if (Application.isBatchMode || Application.unityVersion != BuildPlatform.UnityVersion)
+                    throw new Exception("CameraTest requires a normal Unity " + BuildPlatform.UnityVersion + " Editor with graphics");
                 if (request.validation == null || request.validation.screenshots)
                     throw new Exception("CameraTest configuration missing or screenshots enabled");
                 EditorSceneManager.OpenScene(prepared.scenePath, OpenSceneMode.Single);

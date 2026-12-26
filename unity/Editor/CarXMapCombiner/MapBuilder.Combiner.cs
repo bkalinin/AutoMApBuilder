@@ -28,6 +28,10 @@ namespace Editor
             if (meta == null || string.IsNullOrEmpty(manager.targetScene))
                 throw new JobException("MapMetaConfig and Target Scene must be prepared");
             platform.CheckEditor();
+            // The stock BuildMap path runs this check itself; this bridge calls BuildPipeline directly.
+            if (!GameCompatibilityGuard.Check(platform.target, out var compatibilityError))
+                throw new JobException("Game HDRP compatibility check failed: " + compatibilityError);
+            Debug.Log("Game HDRP compatibility check PASS: " + platform.target);
             string sceneName = GetSceneNameFromPath(manager.targetScene);
             if (string.IsNullOrEmpty(sceneName) || !sceneName.All(char.IsLetter))
                 throw new JobException("Target scene must contain letters only");

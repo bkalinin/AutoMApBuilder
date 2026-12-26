@@ -9,7 +9,7 @@ namespace CarXMapCombiner
         public readonly BuildTarget target;
         public readonly PlatformBuild meta;
         public bool IsPlayStation => key == "playstation";
-        public string UnityVersion => key == "xbox" ? "6000.0.65f1" : "2023.2.20f1";
+        public const string UnityVersion = "6000.3.30f1";
         BuildPlatform(string key, BuildTarget target, PlatformBuild meta)
         { this.key = key; this.target = target; this.meta = meta; }
 

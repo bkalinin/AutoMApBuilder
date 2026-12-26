@@ -36,8 +36,8 @@ class PlatformTests(unittest.TestCase):
 
     def test_xbox_uses_unity6_gamecore_and_keeps_meta_xboxone(self):
         worker = Config.load().worker('xbox')
-        self.assertEqual(worker.platform.unity_version, '6000.0.65f1')
-        self.assertIn('6000.0.65f1', str(worker.unity_exe))
+        self.assertEqual(worker.platform.unity_version, '6000.3.30f1')
+        self.assertIn('6000.3.30f1', str(worker.unity_exe))
         self.assertEqual(worker.platform.cli_target, 'GameCoreXboxOne')
         self.assertEqual(worker.platform.meta_platform, 'XboxOne')
         self.assertFalse(worker.reflection_probe_fix)
@@ -62,7 +62,7 @@ class PlatformTests(unittest.TestCase):
             root = Path(folder)
             repo = root / 'PS'
             (repo / 'ProjectSettings').mkdir(parents=True)
-            (repo / 'ProjectSettings/ProjectVersion.txt').write_text('m_EditorVersion: 2023.2.20f1')
+            (repo / 'ProjectSettings/ProjectVersion.txt').write_text('m_EditorVersion: 6000.3.30f1')
             editor = root / 'Unity.exe'
             editor.touch()
             request = root / 'request.json'

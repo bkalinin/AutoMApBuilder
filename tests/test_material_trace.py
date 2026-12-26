@@ -106,4 +106,17 @@ class MaterialTraceTests(unittest.TestCase):
                 record = saved_material(repo, material)
                 self.assertEqual(record['status'], 'READ' if version == '16.0.6' else 'INCOMPLETE')
 
+    def test_embedded_hdrp_material_is_read_from_packages_folder(self):
+        with tempfile.TemporaryDirectory() as temp:
+            repo = Path(temp)
+            name = 'Packages/com.unity.render-pipelines.high-definition/Default.mat'
+            stale = repo / 'Library/PackageCache/com.unity.render-pipelines.high-definition@17.0.3/Default.mat'
+            for path in (repo / name, stale):
+                path.parent.mkdir(parents=True)
+                path.write_text('%YAML 1.1\n--- !u!21 &2100000\nMaterial:\n  m_Name: Default\n')
+                path.with_suffix('.mat.meta').write_text('guid: ' + 'a'*32 + '\n')
+            record = saved_material(repo, dict(path=name, localId='2100000'))
+            self.assertEqual(record['status'], 'READ')
+            self.assertEqual(Path(record['physicalPath']).resolve(), (repo / name).resolve())
+
 if __name__ == '__main__': unittest.main()

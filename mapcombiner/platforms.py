@@ -9,12 +9,12 @@ class Platform:
     build_target: str
     meta_platform: str
     zip_label: str
-    unity_version: str = "2023.2.20f1"
+    unity_version: str = "6000.3.30f1"
 
 PLATFORMS = {
     "steam": Platform("steam", "Steam", "Win", "StandaloneWindows", "StandaloneWindows", "Steam"),
     "playstation": Platform("playstation", "PlayStation", "PS4", "PS4", "PS4", "PS"),
-    "xbox": Platform("xbox", "Xbox", "GameCoreXboxOne", "GameCoreXboxOne", "XboxOne", "Xbox", "6000.0.65f1"),
+    "xbox": Platform("xbox", "Xbox", "GameCoreXboxOne", "GameCoreXboxOne", "XboxOne", "Xbox"),
 }
 
 @dataclass(frozen=True)
