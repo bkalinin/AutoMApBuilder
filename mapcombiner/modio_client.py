@@ -17,6 +17,7 @@ PLATFORM_NAMES = {'windows': 'Windows', 'ps4': 'PS4', 'ps5': 'PS5',
                   'xboxone': 'Xbox One', 'xboxseriesx': 'Xbox Series X|S'}
 MULTIPART_THRESHOLD = 100_000_000
 PART_SIZE = 50 * 1024 * 1024
+SEND_SIZE = 1024 * 1024
 
 
 def target_platforms(entry):
@@ -90,6 +91,12 @@ class Client:
             body = urlencode(form).encode('utf-8')
             outgoing['Content-Type'] = 'application/x-www-form-urlencoded'
         outgoing.update(headers or {})
+        if isinstance(body, bytes) and len(body) > SEND_SIZE:
+            # The socket timeout covers one whole send call. Small slices make it catch
+            # a stalled connection instead of a slow but working one.
+            whole = body
+            body = (whole[i:i + SEND_SIZE] for i in range(0, len(whole), SEND_SIZE))
+            outgoing['Content-Length'] = str(len(whole))
         connection = http.client.HTTPSConnection(self.host, timeout=60)
         started = time.monotonic()
         phase = 'отправка запроса'

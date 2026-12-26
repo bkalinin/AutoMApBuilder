@@ -539,6 +539,20 @@ class ModioTests(unittest.TestCase):
                     self.assertIn('errno=13', message)
                     self.assertNotIn('таймаут', message)
 
+    def test_large_body_is_sent_in_small_slices(self):
+        client = Client(5892, 'test-oauth-secret')
+        body = bytes(range(256)) * 10240 + b'tail'
+        with patch('mapcombiner.modio_client.http.client.HTTPSConnection') as connect:
+            response = connect.return_value.getresponse.return_value
+            response.status, response.read.return_value = 200, b'{"part_number": 1}'
+            sent = []
+            connect.return_value.request.side_effect = lambda method, url, body, headers: sent.append((list(body), headers))
+            client.request('PUT', '/files/multipart', body=body, headers={'Digest': 'sha-256=x'})
+        slices, headers = sent[0]
+        self.assertEqual(b''.join(slices), body)
+        self.assertLessEqual(max(map(len, slices)), 1024 * 1024)
+        self.assertEqual(headers['Content-Length'], str(len(body)))
+
     def test_local_file_failure_is_not_reported_as_network_error(self):
         client = Client(5892, 'test-oauth-secret')
         error = PermissionError(13, 'private details', 'C:/test-oauth-secret/queue.json')
