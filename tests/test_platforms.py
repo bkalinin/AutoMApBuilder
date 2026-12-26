@@ -78,6 +78,24 @@ class PlatformTests(unittest.TestCase):
             self.assertEqual(args[args.index('-buildTarget') + 1], 'PS4')
             self.assertIn('-batchmode', args)
 
+    def test_unity_crash_after_pass_result_is_failed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / 'ProjectSettings').mkdir()
+            (root / 'ProjectSettings/ProjectVersion.txt').write_text('m_EditorVersion: 6000.3.30f1')
+            editor = root / 'Unity.exe'
+            editor.touch()
+            request = root / 'request.json'
+            request.write_text('{}')
+            (root / 'unity-result.json').write_text(json.dumps({'status': 'PASS', 'message': 'prepared'}))
+            config = WorkerConfig(PLATFORMS['steam'], root, editor, root, root, 30, None, None, True)
+            process = Mock(returncode=-1073741819, pid=1234)
+            process.poll.return_value = process.returncode
+            with patch.object(unity_worker, 'require_idle'), patch.object(unity_worker.subprocess, 'Popen', return_value=process):
+                with self.assertRaises(unity_worker.PipelineError) as caught:
+                    unity_worker.launch(config, request, root / 'Steam.log')
+            self.assertEqual(caught.exception.status, 'FAILED')
+
 
 if __name__ == '__main__':
     unittest.main()

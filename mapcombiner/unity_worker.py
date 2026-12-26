@@ -125,6 +125,9 @@ def launch(config, request, log, validation=False):
     if not result_path.exists():
         raise PipelineError(f"Unity exited {process.returncode} without a result; inspect {log}", "FAILED")
     result = json.loads(result_path.read_text(encoding="utf-8-sig"))
-    if process.returncode != 0 or result.get("status") not in ("PASS", "WARNING"):
+    if result.get("status") not in ("PASS", "WARNING"):
         raise PipelineError(result.get("message", "Unity build failed"), result.get("status", "FAILED"), result)
+    if process.returncode != 0:
+        # A crash after the result was written must not be reported with that result's PASS.
+        raise PipelineError(f"Unity exited {process.returncode} after reporting {result['status']}; inspect {log}", "FAILED", result)
     return result
