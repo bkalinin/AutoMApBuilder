@@ -205,8 +205,17 @@ namespace CarXMapCombiner
         {
             string tmp = path + ".tmp";
             File.WriteAllText(tmp, JsonUtility.ToJson(value, true));
-            if (File.Exists(path)) File.Replace(tmp, path, null);
-            else File.Move(tmp, path);
+            // MapCombiner polls these files, so a replace can hit a moment when one is open.
+            for (int attempt = 0; ; ++attempt)
+            {
+                try
+                {
+                    if (File.Exists(path)) File.Replace(tmp, path, null);
+                    else File.Move(tmp, path);
+                    return;
+                }
+                catch (IOException) when (attempt < 20 && File.Exists(tmp)) { System.Threading.Thread.Sleep(50); }
+            }
         }
     }
 }
