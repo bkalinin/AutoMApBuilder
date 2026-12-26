@@ -59,7 +59,7 @@ namespace CarXMapCombiner
             { reason = "Preserve source _EmissiveColor"; return color; }
             // Shader Graph exposes a legacy _EmissionColor for editor/GI purposes even
             // when the graph does not emit light. White there must not enable Lit emission.
-            if (material.IsKeywordEnabled("_EMISSION") && inputs.Color("_EmissionColor", out color))
+            if (inputs.Keyword("_EMISSION") && inputs.Color("_EmissionColor", out color))
             { reason = "Preserve enabled source _EmissionColor"; return color; }
             reason = "No active source emission; keep HDRP/Lit emission off";
             return Color.black;

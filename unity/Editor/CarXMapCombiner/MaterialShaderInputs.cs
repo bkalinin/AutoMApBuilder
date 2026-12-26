@@ -15,6 +15,7 @@ namespace CarXMapCombiner
         readonly Dictionary<string, (Texture texture, Vector2 scale, Vector2 offset)> textures = new Dictionary<string, (Texture, Vector2, Vector2)>();
         readonly Dictionary<string, float> floats = new Dictionary<string, float>();
         readonly Dictionary<string, Color> colors = new Dictionary<string, Color>();
+        readonly HashSet<string> keywords = new HashSet<string>();
         public MaterialShaderInputs(Material source)
         {
             this.source = source;
@@ -44,6 +45,13 @@ namespace CarXMapCombiner
                     var pair = values.GetArrayElementAtIndex(i);
                     colors[pair.FindPropertyRelative("first").stringValue] = pair.FindPropertyRelative("second").colorValue;
                 }
+                // Unity 6000.3 reports a keyword unknown to the current shader as disabled.
+                foreach (string list in new[] { "m_ValidKeywords", "m_InvalidKeywords" })
+                {
+                    values = saved.FindProperty(list);
+                    for (int i = 0; values != null && i < values.arraySize; ++i)
+                        keywords.Add(values.GetArrayElementAtIndex(i).stringValue);
+                }
             }
         }
         public bool Texture(string name, out (Texture texture, Vector2 scale, Vector2 offset) value)
@@ -72,6 +80,7 @@ namespace CarXMapCombiner
                 if (source.shader.GetPropertyType(i) == ShaderPropertyType.Texture)
                     yield return source.shader.GetPropertyName(i);
         }
+        public bool Keyword(string name) => source.IsKeywordEnabled(name) || missing && keywords.Contains(name);
         public bool Float(string name, out float value)
         {
             if (missing) return floats.TryGetValue(name, out value);

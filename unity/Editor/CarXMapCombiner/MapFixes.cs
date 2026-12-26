@@ -311,7 +311,7 @@ namespace CarXMapCombiner
             string colorKey = new[] { "_BaseColor", "_UnlitColor", "_Color" }.FirstOrDefault(k => inputs.Color(k, out _));
             Color color = colorKey != null && inputs.Color(colorKey, out var sourceColor) ? sourceColor : Color.white;
             float cutoff = inputs.Float("_AlphaCutoff", out var alpha) ? alpha : inputs.Float("_Cutoff", out alpha) ? alpha : 0.5f;
-            bool clip = material.IsKeywordEnabled("_ALPHATEST_ON") || inputs.Float("_AlphaCutoffEnable", out var enabled) && enabled > 0;
+            bool clip = inputs.Keyword("_ALPHATEST_ON") || inputs.Float("_AlphaCutoffEnable", out var enabled) && enabled > 0;
             var floats = new Dictionary<string, float>();
             foreach (var mapping in new[] { new[] { "_Metallic", "_Metallic" }, new[] { "_Smoothness", "_Smoothness", "_Glossiness" },
                 new[] { "_NormalScale", "_NormalScale", "_BumpScale" }, new[] { "_SurfaceType", "_SurfaceType", "_Surface" },

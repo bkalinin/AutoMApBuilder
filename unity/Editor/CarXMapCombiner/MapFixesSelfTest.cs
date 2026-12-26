@@ -26,6 +26,9 @@ namespace CarXMapCombiner
         static void CheckVariants(string root, Texture texture, DiffusionProfileSettings foliage)
         {
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            // Opening a scene unloads assets that only the previous scene used.
+            texture = AssetDatabase.LoadAssetAtPath<Texture>(root + "/texture.asset");
+            foliage = AssetDatabase.LoadAssetAtPath<DiffusionProfileSettings>(root + "/Foliage.asset");
             var parent = new Material(Shader.Find("HDRP/Unlit")) { name = "variant base" };
             string parentPath = root + "/VariantBase.mat";
             AssetDatabase.CreateAsset(parent, parentPath);
@@ -302,7 +305,7 @@ namespace CarXMapCombiner
                     && grandstand.GetTextureScale("_BaseColorMap") == new Vector2(3, 4)
                     && grandstand.GetTextureOffset("_BaseColorMap") == new Vector2(0.2f, 0.3f)
                     && grandstand.GetColor("_BaseColor") == Color.green
-                    && Mathf.Approximately(grandstand.GetFloat("_AlphaCutoff"), 0.29f), "error shader serialized inputs restored");
+                    && Mathf.Approximately(grandstand.GetFloat("_AlphaCutoff"), 0.29f), "error shader serialized inputs restored: texture=" + grandstand.GetTexture("_BaseColorMap") + ", scale=" + grandstand.GetTextureScale("_BaseColorMap") + ", offset=" + grandstand.GetTextureOffset("_BaseColorMap") + ", color=" + grandstand.GetColor("_BaseColor") + ", threshold=" + grandstand.GetFloat("_AlphaCutoff"));
                 Require(poster.sharedMaterial != source && poster.sharedMaterial.shader.name == "HDRP/Lit"
                     && source.shader.name == "Standard", "non-tree baseline copied and original preserved");
                 Require(HDMaterial.GetDiffusionProfile(imported) == foliage, "existing Lit foliage retained in broad conversion");
